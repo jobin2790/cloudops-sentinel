@@ -1,6 +1,7 @@
 
 from src.detection.incident_detector import detect_cpu_incident
 from src.reporting.incident_report import save_incident
+from src.monitoring.system_monitor import collect_system_metrics
 
 
 def process_cpu_metric(cpu_percent):
@@ -20,8 +21,15 @@ def process_cpu_metric(cpu_percent):
     return incident
 
 
+def main():
+    metrics = collect_system_metrics()
+
+    print("Collected system metrics:")
+    print(metrics)
+
+    process_cpu_metric(metrics["cpu_usage"])
+
+
 if __name__ == "__main__":
-    process_cpu_metric(45)
-    process_cpu_metric(85)
-    process_cpu_metric(96)
+    main()
 
