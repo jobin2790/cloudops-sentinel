@@ -1,5 +1,10 @@
+
 from src.detection.incident_detector import detect_cpu_incident
 from src.reporting.incident_report import save_incident
+from src.reporting.incident_history import (
+    get_incident_history,
+    analyze_incidents
+)
 from src.monitoring.system_monitor import collect_system_metrics
 from src.monitoring.cloudwatch import get_ec2_cpu_utilization
 from src.recovery.recovery_engine import recommend_recovery_action
@@ -69,13 +74,39 @@ def process_cloudwatch_metric(instance_id, region_name):
     return incident
 
 
+def display_incident_history():
+
+    incidents = get_incident_history()
+
+    summary = analyze_incidents(incidents)
+
+    print("\n=== Incident History ===")
+
+    if not incidents:
+        print("No incidents recorded yet.")
+        return
+
+    for index, incident in enumerate(incidents, start=1):
+        print(f"\nIncident #{index}")
+        print(f"Severity: {incident.get('severity', 'Unknown')}")
+        print(f"CPU Usage: {incident.get('cpu_usage', 'Unknown')}%")
+        print(f"Timestamp: {incident.get('timestamp', 'Unknown')}")
+        print(f"Source: {incident.get('source', 'Local System')}")
+
+    print("\n=== Incident Summary ===")
+    print(f"Total incidents: {summary['total_incidents']}")
+    print(f"Warning incidents: {summary['warning_incidents']}")
+    print(f"Critical incidents: {summary['critical_incidents']}")
+
+
 def main():
 
     print("\n=== CloudOps Sentinel ===")
     print("1. Monitor local system")
     print("2. Monitor AWS EC2 instance")
+    print("3. View incident history")
 
-    choice = input("Select monitoring mode (1 or 2): ").strip()
+    choice = input("Select an option (1, 2 or 3): ").strip()
 
     if choice == "1":
 
@@ -93,8 +124,12 @@ def main():
 
         process_cloudwatch_metric(instance_id, region_name)
 
+    elif choice == "3":
+
+        display_incident_history()
+
     else:
-        print("Invalid selection. Choose 1 or 2.")
+        print("Invalid selection. Choose 1, 2 or 3.")
 
 
 if __name__ == "__main__":
