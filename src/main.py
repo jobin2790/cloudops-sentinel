@@ -3,7 +3,8 @@ from src.detection.incident_detector import detect_cpu_incident
 from src.reporting.incident_report import save_incident
 from src.reporting.incident_history import (
     get_incident_history,
-    analyze_incidents
+    analyze_incidents,
+    filter_incidents
 )
 from src.monitoring.system_monitor import collect_system_metrics
 from src.monitoring.cloudwatch import get_ec2_cpu_utilization
@@ -74,26 +75,37 @@ def process_cloudwatch_metric(instance_id, region_name):
     return incident
 
 
-def display_incident_history():
+def display_incident_history(severity=None, source=None):
 
     incidents = get_incident_history()
 
-    summary = analyze_incidents(incidents)
+    filtered = filter_incidents(
+        incidents,
+        severity=severity,
+        source=source
+    )
 
     print("\n=== Incident History ===")
 
-    if not incidents:
-        print("No incidents recorded yet.")
+    if not filtered:
+        print("No matching incidents found.")
         return
 
-    for index, incident in enumerate(incidents, start=1):
+    for index, incident in enumerate(
+        reversed(filtered), start=1
+    ):
         print(f"\nIncident #{index}")
         print(f"Severity: {incident.get('severity', 'Unknown')}")
         print(f"CPU Usage: {incident.get('cpu_usage', 'Unknown')}%")
         print(f"Timestamp: {incident.get('timestamp', 'Unknown')}")
-        print(f"Source: {incident.get('source', 'Local System')}")
+        print(f"Source: {incident.get('source', 'LOCAL_SYSTEM')}")
 
-    print("\n=== Incident Summary ===")
+        if incident.get("instance_id"):
+            print(f"EC2 Instance: {incident['instance_id']}")
+
+    summary = analyze_incidents(filtered)
+
+    print("\n=== Filtered Incident Summary ===")
     print(f"Total incidents: {summary['total_incidents']}")
     print(f"Warning incidents: {summary['warning_incidents']}")
     print(f"Critical incidents: {summary['critical_incidents']}")
@@ -104,9 +116,13 @@ def main():
     print("\n=== CloudOps Sentinel ===")
     print("1. Monitor local system")
     print("2. Monitor AWS EC2 instance")
-    print("3. View incident history")
+    print("3. View all incidents")
+    print("4. View Critical incidents")
+    print("5. View Warning incidents")
+    print("6. View AWS CloudWatch incidents")
+    print("7. View Local System incidents")
 
-    choice = input("Select an option (1, 2 or 3): ").strip()
+    choice = input("\nSelect an option (1-7): ").strip()
 
     if choice == "1":
 
@@ -125,11 +141,22 @@ def main():
         process_cloudwatch_metric(instance_id, region_name)
 
     elif choice == "3":
-
         display_incident_history()
 
+    elif choice == "4":
+        display_incident_history(severity="CRITICAL")
+
+    elif choice == "5":
+        display_incident_history(severity="WARNING")
+
+    elif choice == "6":
+        display_incident_history(source="AWS_CLOUDWATCH")
+
+    elif choice == "7":
+        display_incident_history(source="LOCAL_SYSTEM")
+
     else:
-        print("Invalid selection. Choose 1, 2 or 3.")
+        print("Invalid selection. Choose 1-7.")
 
 
 if __name__ == "__main__":

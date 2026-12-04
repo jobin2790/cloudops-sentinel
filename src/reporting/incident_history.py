@@ -1,3 +1,4 @@
+
 import json
 from pathlib import Path
 
@@ -12,6 +13,7 @@ def get_incident_history(file_path="logs/incidents.jsonl"):
     incidents = []
 
     with path.open("r", encoding="utf-8") as file:
+
         for line_number, line in enumerate(file, start=1):
 
             if not line.strip():
@@ -59,3 +61,47 @@ def analyze_incidents(incidents):
         "warning_incidents": warning_count,
         "critical_incidents": critical_count
     }
+
+
+def filter_incidents(incidents, severity=None, source=None):
+
+    if not isinstance(incidents, list):
+        raise ValueError("Incidents must be a list")
+
+    for incident in incidents:
+        if not isinstance(incident, dict):
+            raise ValueError("Each incident must be a dictionary")
+
+    if severity is not None:
+        severity = severity.upper()
+
+        if severity not in ["WARNING", "CRITICAL"]:
+            raise ValueError("Severity must be WARNING or CRITICAL")
+
+    if source is not None:
+        source = source.upper()
+
+        if source not in ["LOCAL_SYSTEM", "AWS_CLOUDWATCH"]:
+            raise ValueError(
+                "Source must be LOCAL_SYSTEM or AWS_CLOUDWATCH"
+            )
+
+    filtered = []
+
+    for incident in incidents:
+
+        incident_severity = incident.get("severity")
+        incident_source = incident.get("source", "LOCAL_SYSTEM")
+
+        severity_matches = (
+            severity is None or incident_severity == severity
+        )
+
+        source_matches = (
+            source is None or incident_source == source
+        )
+
+        if severity_matches and source_matches:
+            filtered.append(incident)
+
+    return filtered

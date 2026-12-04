@@ -33,6 +33,76 @@ def test_missing_log_file(tmp_path):
 
     assert result == []
 
+from src.reporting.incident_history import filter_incidents
+
+
+def test_filter_critical_incidents():
+    incidents = [
+        {"severity": "WARNING"},
+        {"severity": "CRITICAL"},
+        {"severity": "CRITICAL"}
+    ]
+
+    result = filter_incidents(incidents, severity="CRITICAL")
+
+    assert len(result) == 2
+    assert all(item["severity"] == "CRITICAL" for item in result)
+
+
+def test_filter_warning_incidents():
+    incidents = [
+        {"severity": "WARNING"},
+        {"severity": "CRITICAL"},
+        {"severity": "WARNING"}
+    ]
+
+    result = filter_incidents(incidents, severity="WARNING")
+
+    assert len(result) == 2
+
+
+def test_filter_by_source():
+    incidents = [
+        {"severity": "WARNING", "source": "AWS_CLOUDWATCH"},
+        {"severity": "CRITICAL"},
+        {"severity": "WARNING", "source": "AWS_CLOUDWATCH"}
+    ]
+
+    result = filter_incidents(incidents, source="AWS_CLOUDWATCH")
+
+    assert len(result) == 2
+
+
+def test_filter_by_severity_and_source():
+    incidents = [
+        {"severity": "WARNING", "source": "AWS_CLOUDWATCH"},
+        {"severity": "CRITICAL", "source": "AWS_CLOUDWATCH"},
+        {"severity": "CRITICAL"}
+    ]
+
+    result = filter_incidents(
+        incidents,
+        severity="CRITICAL",
+        source="AWS_CLOUDWATCH"
+    )
+
+    assert len(result) == 1
+
+
+def test_filter_invalid_severity():
+    with pytest.raises(ValueError):
+        filter_incidents([], severity="NORMAL")
+
+
+def test_filter_invalid_source():
+    with pytest.raises(ValueError):
+        filter_incidents([], source="UNKNOWN")
+
+
+def test_filter_invalid_incident_item():
+    with pytest.raises(ValueError):
+        filter_incidents(["invalid"])
+
 
 def test_analyze_incidents():
     incidents = [
