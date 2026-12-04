@@ -1,30 +1,40 @@
 
-from src.detection.incident_detector import detect_cpu_incident
+from src.detection.incident_detector import (
+    detect_cpu_incident,
+    detect_memory_incident,
+    detect_disk_incident
+)
+
 from src.reporting.incident_report import save_incident
+
 from src.reporting.incident_history import (
     get_incident_history,
     analyze_incidents,
     filter_incidents
 )
+
 from src.monitoring.system_monitor import collect_system_metrics
 from src.monitoring.cloudwatch import get_ec2_cpu_utilization
+
 from botocore.exceptions import BotoCoreError, ClientError
+
 from src.recovery.recovery_engine import recommend_recovery_action
 
 
-def process_cpu_metric(cpu_percent):
-
-    incident = detect_cpu_incident(cpu_percent)
+def process_resource_metric(usage_percent, resource_name, detector):
+    incident = detector(usage_percent)
 
     if incident is None:
-        print(f"CPU usage normal: {cpu_percent}%")
+        print(f"{resource_name} usage normal: {usage_percent}%")
         return None
+
+    incident["source"] = "LOCAL_SYSTEM"
 
     save_incident(incident)
 
     print(
         f"Incident detected: {incident['severity']} "
-        f"CPU usage: {cpu_percent}%"
+        f"{resource_name} usage: {usage_percent}%"
     )
 
     recovery = recommend_recovery_action(incident)
@@ -35,6 +45,38 @@ def process_cpu_metric(cpu_percent):
     print(f"Approval Required: {recovery['approval_required']}")
 
     return incident
+
+
+def process_cpu_metric(cpu_percent):
+    return process_resource_metric(
+        cpu_percent,
+        "CPU",
+        detect_cpu_incident
+    )
+
+
+def process_local_system_metrics(metrics):
+    print("\n=== Processing Local System Metrics ===")
+
+    incidents = []
+
+    resources = [
+        ("CPU", "cpu_usage", detect_cpu_incident),
+        ("MEMORY", "memory_usage", detect_memory_incident),
+        ("DISK", "disk_usage", detect_disk_incident)
+    ]
+
+    for resource_name, metric_key, detector in resources:
+        incident = process_resource_metric(
+            metrics[metric_key],
+            resource_name,
+            detector
+        )
+
+        if incident is not None:
+            incidents.append(incident)
+
+    return incidents
 
 
 def process_cloudwatch_metric(instance_id, region_name):
@@ -50,7 +92,10 @@ def process_cloudwatch_metric(instance_id, region_name):
 
         if error_code in ["AccessDenied", "AccessDeniedException"]:
             print("Check your IAM permissions.")
-        elif error_code in ["InvalidInstanceID.NotFound", "InvalidInstanceID.Malformed"]:
+        elif error_code in [
+            "InvalidInstanceID.NotFound",
+            "InvalidInstanceID.Malformed"
+        ]:
             print("Check the EC2 instance ID and AWS region.")
         else:
             print("Unable to retrieve CloudWatch metrics.")
@@ -79,6 +124,7 @@ def process_cloudwatch_metric(instance_id, region_name):
 
     incident["source"] = "AWS_CLOUDWATCH"
     incident["instance_id"] = instance_id
+
     save_incident(incident)
 
     print(
@@ -95,8 +141,8 @@ def process_cloudwatch_metric(instance_id, region_name):
 
     return incident
 
-def display_incident_history(severity=None, source=None):
 
+def display_incident_history(severity=None, source=None):
     incidents = get_incident_history()
 
     filtered = filter_incidents(
@@ -111,12 +157,19 @@ def display_incident_history(severity=None, source=None):
         print("No matching incidents found.")
         return
 
-    for index, incident in enumerate(
-        reversed(filtered), start=1
-    ):
+    for index, incident in enumerate(reversed(filtered), start=1):
         print(f"\nIncident #{index}")
+        print(f"Type: {incident.get('incident_type', 'Unknown')}")
         print(f"Severity: {incident.get('severity', 'Unknown')}")
-        print(f"CPU Usage: {incident.get('cpu_usage', 'Unknown')}%")
+
+        for metric_key in [
+            "cpu_usage",
+            "memory_usage",
+            "disk_usage"
+        ]:
+            if metric_key in incident:
+                print(f"{metric_key}: {incident[metric_key]}%")
+
         print(f"Timestamp: {incident.get('timestamp', 'Unknown')}")
         print(f"Source: {incident.get('source', 'LOCAL_SYSTEM')}")
 
@@ -132,7 +185,6 @@ def display_incident_history(severity=None, source=None):
 
 
 def main():
-
     print("\n=== CloudOps Sentinel ===")
     print("1. Monitor local system")
     print("2. Monitor AWS EC2 instance")
@@ -145,16 +197,14 @@ def main():
     choice = input("\nSelect an option (1-7): ").strip()
 
     if choice == "1":
-
         metrics = collect_system_metrics()
 
         print("\nCollected local system metrics:")
         print(metrics)
 
-        process_cpu_metric(metrics["cpu_usage"])
+        process_local_system_metrics(metrics)
 
     elif choice == "2":
-
         instance_id = input("Enter EC2 instance ID: ").strip()
         region_name = input("Enter AWS region: ").strip()
 
