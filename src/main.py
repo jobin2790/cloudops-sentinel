@@ -8,6 +8,7 @@ from src.reporting.incident_history import (
 )
 from src.monitoring.system_monitor import collect_system_metrics
 from src.monitoring.cloudwatch import get_ec2_cpu_utilization
+from botocore.exceptions import BotoCoreError, ClientError
 from src.recovery.recovery_engine import recommend_recovery_action
 
 
@@ -37,18 +38,39 @@ def process_cpu_metric(cpu_percent):
 
 
 def process_cloudwatch_metric(instance_id, region_name):
+    try:
+        metric = get_ec2_cpu_utilization(
+            instance_id=instance_id,
+            region_name=region_name
+        )
 
-    metric = get_ec2_cpu_utilization(
-        instance_id=instance_id,
-        region_name=region_name
-    )
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "Unknown")
+        print(f"AWS API error: {error_code}")
+
+        if error_code in ["AccessDenied", "AccessDeniedException"]:
+            print("Check your IAM permissions.")
+        elif error_code in ["InvalidInstanceID.NotFound", "InvalidInstanceID.Malformed"]:
+            print("Check the EC2 instance ID and AWS region.")
+        else:
+            print("Unable to retrieve CloudWatch metrics.")
+
+        return None
+
+    except BotoCoreError as error:
+        print(f"AWS connection or configuration error: {error}")
+        return None
+
+    except ValueError as error:
+        print(f"Invalid input: {error}")
+        return None
 
     if metric is None:
-        print(f"No CloudWatch CPU metrics found for {instance_id}")
+        print(f"No CloudWatch CPU metrics found for {instance_id}.")
+        print("The instance may be stopped, new, or have no recent metrics.")
         return None
 
     cpu_percent = metric["cpu_usage"]
-
     incident = detect_cpu_incident(cpu_percent)
 
     if incident is None:
@@ -57,7 +79,6 @@ def process_cloudwatch_metric(instance_id, region_name):
 
     incident["source"] = "AWS_CLOUDWATCH"
     incident["instance_id"] = instance_id
-
     save_incident(incident)
 
     print(
@@ -73,7 +94,6 @@ def process_cloudwatch_metric(instance_id, region_name):
     print(f"Approval Required: {recovery['approval_required']}")
 
     return incident
-
 
 def display_incident_history(severity=None, source=None):
 

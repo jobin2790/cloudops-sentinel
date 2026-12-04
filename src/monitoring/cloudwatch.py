@@ -10,9 +10,8 @@ def get_ec2_cpu_utilization(
     period=300,
     cloudwatch_client=None
 ):
-    if not instance_id or not instance_id.startswith("i-"):
-        raise ValueError("A valid EC2 instance ID is required")
-
+    if not isinstance(instance_id, str) or not instance_id.startswith("i-") or len(instance_id) != 19:
+     raise ValueError("A valid EC2 instance ID is required")
     if not region_name:
         raise ValueError("AWS region is required")
 
