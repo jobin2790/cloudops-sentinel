@@ -1,3 +1,11 @@
+import os
+from dotenv import load_dotenv
+from src.notifications.sns_notifier import send_sns_notification
+
+load_dotenv()
+
+SNS_TOPIC_ARN = os.getenv("SNS_TOPIC_ARN")
+
 
 from src.detection.incident_detector import (
     detect_cpu_incident,
@@ -20,6 +28,44 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from src.recovery.recovery_engine import recommend_recovery_action
 
+def send_critical_incident_alert(incident):
+    """Send an SNS email notification for critical incidents."""
+
+    if incident.get("severity") != "CRITICAL":
+        return
+
+    if not SNS_TOPIC_ARN:
+        print("SNS notification skipped: SNS_TOPIC_ARN is not configured.")
+        return
+
+    incident_type = incident.get("incident_type", "Unknown")
+    source = incident.get("source", "Unknown")
+
+    subject = "CRITICAL: CloudOps Sentinel Incident"
+
+    message = (
+        "A critical incident has been detected.\n\n"
+        f"Incident Type: {incident_type}\n"
+        f"Severity: {incident['severity']}\n"
+        f"Source: {source}\n"
+        f"Timestamp: {incident.get('timestamp', 'Unknown')}\n"
+        f"CPU Usage: {incident.get('cpu_usage', 'N/A')}\n"
+        f"Memory Usage: {incident.get('memory_usage', 'N/A')}\n"
+        f"Disk Usage: {incident.get('disk_usage', 'N/A')}\n"
+        f"EC2 Instance: {incident.get('instance_id', 'N/A')}"
+    )
+
+    try:
+        message_id = send_sns_notification(
+            subject=subject,
+            message=message,
+            topic_arn=SNS_TOPIC_ARN,
+        )
+        print(f"SNS alert sent successfully. Message ID: {message_id}")
+
+    except (ClientError, BotoCoreError, ValueError) as error:
+        print(f"Unable to send SNS notification: {error}")
+
 
 def process_resource_metric(usage_percent, resource_name, detector):
     incident = detector(usage_percent)
@@ -31,6 +77,7 @@ def process_resource_metric(usage_percent, resource_name, detector):
     incident["source"] = "LOCAL_SYSTEM"
 
     save_incident(incident)
+    send_critical_incident_alert(incident)
 
     print(
         f"Incident detected: {incident['severity']} "
@@ -126,6 +173,7 @@ def process_cloudwatch_metric(instance_id, region_name):
     incident["instance_id"] = instance_id
 
     save_incident(incident)
+    send_critical_incident_alert(incident)
 
     print(
         f"AWS EC2 incident detected: {incident['severity']} "
