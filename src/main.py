@@ -1,32 +1,33 @@
+
 import os
+
 from dotenv import load_dotenv
+from botocore.exceptions import BotoCoreError, ClientError
+
 from src.notifications.sns_notifier import send_sns_notification
-
-load_dotenv()
-
-SNS_TOPIC_ARN = os.getenv("SNS_TOPIC_ARN")
-
-
 from src.detection.incident_detector import (
     detect_cpu_incident,
     detect_memory_incident,
-    detect_disk_incident
+    detect_disk_incident,
 )
-
 from src.reporting.incident_report import save_incident
-
+from src.reporting.incident_lifecycle import (
+    acknowledge_incident,
+    resolve_incident,
+)
 from src.reporting.incident_history import (
     get_incident_history,
     analyze_incidents,
-    filter_incidents
+    filter_incidents,
 )
-
 from src.monitoring.system_monitor import collect_system_metrics
 from src.monitoring.cloudwatch import get_ec2_cpu_utilization
-
-from botocore.exceptions import BotoCoreError, ClientError
-
 from src.recovery.recovery_engine import recommend_recovery_action
+
+
+load_dotenv()
+SNS_TOPIC_ARN = os.getenv("SNS_TOPIC_ARN")
+
 
 def send_critical_incident_alert(incident):
     """Send an SNS email notification for critical incidents."""
@@ -45,6 +46,7 @@ def send_critical_incident_alert(incident):
 
     message = (
         "A critical incident has been detected.\n\n"
+        f"Incident ID: {incident.get('incident_id', 'Unknown')}\n"
         f"Incident Type: {incident_type}\n"
         f"Severity: {incident['severity']}\n"
         f"Source: {source}\n"
@@ -98,7 +100,7 @@ def process_cpu_metric(cpu_percent):
     return process_resource_metric(
         cpu_percent,
         "CPU",
-        detect_cpu_incident
+        detect_cpu_incident,
     )
 
 
@@ -110,14 +112,14 @@ def process_local_system_metrics(metrics):
     resources = [
         ("CPU", "cpu_usage", detect_cpu_incident),
         ("MEMORY", "memory_usage", detect_memory_incident),
-        ("DISK", "disk_usage", detect_disk_incident)
+        ("DISK", "disk_usage", detect_disk_incident),
     ]
 
     for resource_name, metric_key, detector in resources:
         incident = process_resource_metric(
             metrics[metric_key],
             resource_name,
-            detector
+            detector,
         )
 
         if incident is not None:
@@ -130,7 +132,7 @@ def process_cloudwatch_metric(instance_id, region_name):
     try:
         metric = get_ec2_cpu_utilization(
             instance_id=instance_id,
-            region_name=region_name
+            region_name=region_name,
         )
 
     except ClientError as error:
@@ -141,7 +143,7 @@ def process_cloudwatch_metric(instance_id, region_name):
             print("Check your IAM permissions.")
         elif error_code in [
             "InvalidInstanceID.NotFound",
-            "InvalidInstanceID.Malformed"
+            "InvalidInstanceID.Malformed",
         ]:
             print("Check the EC2 instance ID and AWS region.")
         else:
@@ -196,7 +198,7 @@ def display_incident_history(severity=None, source=None):
     filtered = filter_incidents(
         incidents,
         severity=severity,
-        source=source
+        source=source,
     )
 
     print("\n=== Incident History ===")
@@ -207,13 +209,15 @@ def display_incident_history(severity=None, source=None):
 
     for index, incident in enumerate(reversed(filtered), start=1):
         print(f"\nIncident #{index}")
+        print(f"ID: {incident.get('incident_id', 'Not available')}")
         print(f"Type: {incident.get('incident_type', 'Unknown')}")
         print(f"Severity: {incident.get('severity', 'Unknown')}")
+        print(f"Status: {incident.get('status', 'DETECTED')}")
 
         for metric_key in [
             "cpu_usage",
             "memory_usage",
-            "disk_usage"
+            "disk_usage",
         ]:
             if metric_key in incident:
                 print(f"{metric_key}: {incident[metric_key]}%")
@@ -232,6 +236,81 @@ def display_incident_history(severity=None, source=None):
     print(f"Critical incidents: {summary['critical_incidents']}")
 
 
+def manage_incident_lifecycle(action):
+    """Acknowledge or resolve an incident using its unique ID."""
+
+    if action == "ACKNOWLEDGED":
+        required_status = "DETECTED"
+        eligible_statuses = ["DETECTED"]
+        action_function = acknowledge_incident
+
+    elif action == "RESOLVED":
+        required_status = "ACKNOWLEDGED"
+        eligible_statuses = ["ACKNOWLEDGED"]
+        action_function = resolve_incident
+
+    else:
+        print("Invalid incident action.")
+        return
+
+    incidents = get_incident_history()
+
+    eligible_incidents = [
+        incident
+        for incident in incidents
+        if incident.get("incident_id")
+        and incident.get("status", "DETECTED") in eligible_statuses
+    ]
+
+    print(f"\n=== Incidents Available for {action} ===")
+
+    if not eligible_incidents:
+        print("No incidents are currently eligible for this action.")
+        return
+
+    for incident in reversed(eligible_incidents):
+        print(
+            f"\nID: {incident['incident_id']}\n"
+            f"Type: {incident.get('incident_type', 'Unknown')}\n"
+            f"Severity: {incident.get('severity', 'Unknown')}\n"
+            f"Status: {incident.get('status', 'DETECTED')}"
+        )
+
+    incident_id = input("\nEnter incident ID: ").strip()
+
+    selected_incident = next(
+        (
+            incident
+            for incident in eligible_incidents
+            if incident["incident_id"] == incident_id
+        ),
+        None,
+    )
+
+    if selected_incident is None:
+        print("Incident not found or not eligible for this action.")
+        return
+
+    actor = input("Enter your name (actor): ").strip()
+
+    if not actor:
+        print("Actor name cannot be empty.")
+        return
+
+    note = input("Enter a note (optional): ").strip()
+
+    try:
+        action_function(
+            incident_id=incident_id,
+            actor=actor,
+            note=note,
+        )
+        print(f"\nIncident successfully marked as {action}.")
+
+    except (ValueError, OSError) as error:
+        print(f"Unable to update incident: {error}")
+
+
 def main():
     print("\n=== CloudOps Sentinel ===")
     print("1. Monitor local system")
@@ -241,8 +320,10 @@ def main():
     print("5. View Warning incidents")
     print("6. View AWS CloudWatch incidents")
     print("7. View Local System incidents")
+    print("8. Acknowledge an incident")
+    print("9. Resolve an incident")
 
-    choice = input("\nSelect an option (1-7): ").strip()
+    choice = input("\nSelect an option (1-9): ").strip()
 
     if choice == "1":
         metrics = collect_system_metrics()
@@ -273,8 +354,14 @@ def main():
     elif choice == "7":
         display_incident_history(source="LOCAL_SYSTEM")
 
+    elif choice == "8":
+        manage_incident_lifecycle("ACKNOWLEDGED")
+
+    elif choice == "9":
+        manage_incident_lifecycle("RESOLVED")
+
     else:
-        print("Invalid selection. Choose 1-7.")
+        print("Invalid selection. Choose 1-9.")
 
 
 if __name__ == "__main__":

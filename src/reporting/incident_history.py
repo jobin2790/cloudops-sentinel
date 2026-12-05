@@ -1,10 +1,14 @@
 
 import json
+
 from pathlib import Path
+from src.reporting.incident_lifecycle import get_incident_status
 
 
-def get_incident_history(file_path="logs/incidents.jsonl"):
-
+def get_incident_history(
+    file_path="logs/incidents.jsonl",
+    event_file="logs/incident_events.jsonl"
+):
     path = Path(file_path)
 
     if not path.exists():
@@ -13,9 +17,7 @@ def get_incident_history(file_path="logs/incidents.jsonl"):
     incidents = []
 
     with path.open("r", encoding="utf-8") as file:
-
         for line_number, line in enumerate(file, start=1):
-
             if not line.strip():
                 continue
 
@@ -24,6 +26,16 @@ def get_incident_history(file_path="logs/incidents.jsonl"):
 
                 if not isinstance(incident, dict):
                     raise ValueError("Incident record must be a dictionary")
+
+                # Update lifecycle status for incidents with unique IDs.
+                incident_id = incident.get("incident_id")
+
+                if incident_id:
+                    incident["status"] = get_incident_status(
+                        incident_id,
+                        incident_file=file_path,
+                        event_file=event_file
+                    )
 
                 incidents.append(incident)
 
@@ -36,7 +48,6 @@ def get_incident_history(file_path="logs/incidents.jsonl"):
 
 
 def analyze_incidents(incidents):
-
     if not isinstance(incidents, list):
         raise ValueError("Incidents must be a list")
 
@@ -44,7 +55,6 @@ def analyze_incidents(incidents):
     critical_count = 0
 
     for incident in incidents:
-
         if not isinstance(incident, dict):
             raise ValueError("Each incident must be a dictionary")
 
@@ -52,7 +62,6 @@ def analyze_incidents(incidents):
 
         if severity == "WARNING":
             warning_count += 1
-
         elif severity == "CRITICAL":
             critical_count += 1
 
@@ -64,7 +73,6 @@ def analyze_incidents(incidents):
 
 
 def filter_incidents(incidents, severity=None, source=None):
-
     if not isinstance(incidents, list):
         raise ValueError("Incidents must be a list")
 
@@ -89,7 +97,6 @@ def filter_incidents(incidents, severity=None, source=None):
     filtered = []
 
     for incident in incidents:
-
         incident_severity = incident.get("severity")
         incident_source = incident.get("source", "LOCAL_SYSTEM")
 

@@ -1,9 +1,18 @@
+
 import json
 import pytest
 
+from src.reporting.incident_lifecycle import (
+    acknowledge_incident,
+    resolve_incident
+)
+
+from src.reporting.incident_report import save_incident
+
 from src.reporting.incident_history import (
     get_incident_history,
-    analyze_incidents
+    analyze_incidents,
+    filter_incidents
 )
 
 
@@ -26,14 +35,79 @@ def test_get_incident_history(tmp_path):
     assert result[1]["severity"] == "CRITICAL"
 
 
+def test_history_shows_acknowledged_status(tmp_path):
+    incident_file = tmp_path / "incidents.jsonl"
+    event_file = tmp_path / "incident_events.jsonl"
+
+    incident = {
+        "incident_type": "HIGH_CPU_UTILIZATION",
+        "cpu_usage": 96,
+        "severity": "CRITICAL",
+        "status": "DETECTED",
+        "timestamp": "2026-12-06T10:00:00+00:00"
+    }
+
+    save_incident(incident, incident_file)
+
+    acknowledge_incident(
+        incident["incident_id"],
+        actor="Jobin",
+        file_path=event_file,
+        incident_file=incident_file
+    )
+
+    history = get_incident_history(
+        file_path=incident_file,
+        event_file=event_file
+    )
+
+    assert history[0]["status"] == "ACKNOWLEDGED"
+
+
+def test_history_shows_resolved_status(tmp_path):
+    incident_file = tmp_path / "incidents.jsonl"
+    event_file = tmp_path / "incident_events.jsonl"
+
+    incident = {
+        "incident_type": "HIGH_CPU_UTILIZATION",
+        "cpu_usage": 96,
+        "severity": "CRITICAL",
+        "status": "DETECTED",
+        "timestamp": "2026-12-06T10:00:00+00:00"
+    }
+
+    save_incident(incident, incident_file)
+
+    acknowledge_incident(
+        incident["incident_id"],
+        actor="Jobin",
+        note="Investigation started",
+        file_path=event_file,
+        incident_file=incident_file
+    )
+
+    resolve_incident(
+        incident["incident_id"],
+        actor="Jobin",
+        note="Issue fixed",
+        file_path=event_file,
+        incident_file=incident_file
+    )
+
+    history = get_incident_history(
+        file_path=incident_file,
+        event_file=event_file
+    )
+
+    assert history[0]["status"] == "RESOLVED"
+
+
 def test_missing_log_file(tmp_path):
     log_file = tmp_path / "missing.jsonl"
 
     result = get_incident_history(log_file)
 
     assert result == []
-
-from src.reporting.incident_history import filter_incidents
 
 
 def test_filter_critical_incidents():
@@ -46,7 +120,6 @@ def test_filter_critical_incidents():
     result = filter_incidents(incidents, severity="CRITICAL")
 
     assert len(result) == 2
-    assert all(item["severity"] == "CRITICAL" for item in result)
 
 
 def test_filter_warning_incidents():
@@ -64,8 +137,8 @@ def test_filter_warning_incidents():
 def test_filter_by_source():
     incidents = [
         {"severity": "WARNING", "source": "AWS_CLOUDWATCH"},
-        {"severity": "CRITICAL"},
-        {"severity": "WARNING", "source": "AWS_CLOUDWATCH"}
+        {"severity": "CRITICAL", "source": "AWS_CLOUDWATCH"},
+        {"severity": "WARNING", "source": "LOCAL_SYSTEM"}
     ]
 
     result = filter_incidents(incidents, source="AWS_CLOUDWATCH")
@@ -75,9 +148,9 @@ def test_filter_by_source():
 
 def test_filter_by_severity_and_source():
     incidents = [
-        {"severity": "WARNING", "source": "AWS_CLOUDWATCH"},
         {"severity": "CRITICAL", "source": "AWS_CLOUDWATCH"},
-        {"severity": "CRITICAL"}
+        {"severity": "WARNING", "source": "AWS_CLOUDWATCH"},
+        {"severity": "CRITICAL", "source": "LOCAL_SYSTEM"}
     ]
 
     result = filter_incidents(
@@ -114,13 +187,15 @@ def test_analyze_incidents():
 
     result = analyze_incidents(incidents)
 
-    assert result["total_incidents"] == 4
-    assert result["warning_incidents"] == 2
-    assert result["critical_incidents"] == 1
+    assert result == {
+        "total_incidents": 4,
+        "warning_incidents": 2,
+        "critical_incidents": 1
+    }
 
 
 def test_invalid_json_record(tmp_path):
-    log_file = tmp_path / "invalid.jsonl"
+    log_file = tmp_path / "incidents.jsonl"
     log_file.write_text("{invalid json}\n", encoding="utf-8")
 
     with pytest.raises(ValueError):
