@@ -240,6 +240,23 @@ This design keeps recovery decisions under human control rather than performing 
 - Unit and integration-style testing
 - Git and GitHub version control
 
+## Demo Screenshots
+
+### 1. Local System Monitoring
+![Local Monitoring](screenshots/01-local-monitoring.webp)
+
+### 2. Incident History
+![Incident History](screenshots/02-incident-history.webp)
+
+### 3. Incident Acknowledgement
+![Incident Acknowledgement](screenshots/03-incident-acknowledgement-process.webp)
+
+### 4. Incident Lifecycle
+![Incident Lifecycle](screenshots/04-incident-lifecycle.webp)
+
+### 5. Resolved Incident History
+![Resolved Incident History](screenshots/05-resolved-incident-history.webp)
+
 ## Author
 
 **Jobin George**
